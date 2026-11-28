@@ -12993,5 +12993,9 @@
   "99451a5d2d40440f": "Återkallad av {by}.",
   "3ee30a50b70fffab": "Återkallad av {by}: {reason}",
   "92e129bf413a1220": "återkallad",
-  "800966eb58181745": "Kontrollerar vilka språk modellen stöder…"
+  "800966eb58181745": "Kontrollerar vilka språk modellen stöder…",
+  "759b4178fc2afac1": "Av. Ange {setting} i den här datorns {file} för att köra ett kommando som kan godkänna eller neka varje begäran innan du gör det.",
+  "ea8d2cc9c63533dc": "Körs för varje godkännandebegäran och kan godkänna eller neka den innan du gör det. Ändra den i den här datorns {file}.",
+  "32b74a9fb9ffc85c": "Godkännandehook",
+  "9cf898da5b7326e4": "godkänn neka behörighet begäran hook kommando skript mother automatisk approve deny"
 }

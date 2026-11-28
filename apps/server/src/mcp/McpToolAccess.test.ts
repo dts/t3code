@@ -137,6 +137,7 @@ const ProbeToolkit = Toolkit.make(
     }),
   }),
   Tool.make("writes_environment", probe),
+  Tool.make("asks_environment", probe),
   Tool.make("writes_owner_work", probe),
 );
 const ran = Effect.succeed({ ran: "ran" });
@@ -156,6 +157,9 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
     "stamped",
   ),
   writes_environment: McpToolAccess.writesEnvironment(() => ran),
+  asks_environment: McpToolAccess.writesEnvironment((_, check) => check.pipe(Effect.andThen(ran)), {
+    ask: { tool: "asks_environment", action: "change a setting" },
+  }),
   writes_owner_work: McpToolAccess.writesOwnerWork("drive owner work", () => ran),
 };
 const layerProbeHandlers = McpToolAccess.toLayer(ProbeToolkit, probeHandlers);
@@ -196,6 +200,7 @@ export const refusedAtCompileTime = () => {
       writes_threads: unchecked,
       starts_threads: unchecked,
       writes_environment: unchecked,
+      asks_environment: unchecked,
       writes_owner_work: unchecked,
     }),
   );
@@ -356,6 +361,64 @@ it.effect.each([
       ),
     ),
   ),
+);
+
+const callAsking = (
+  scope: McpInvocationContext.McpInvocationScope,
+  reply: "accept" | "decline" | "no elicitation",
+) => {
+  const asked: Array<string> = [];
+  return McpServer.McpServer.pipe(
+    Effect.flatMap((server) => server.callTool({ name: "asks_environment", arguments: {} })),
+    Effect.flatMap(({ content }) =>
+      decodeOutcome(content.map((part) => (part.type === "text" ? part.text : "")).join("")),
+    ),
+    Effect.map((outcome) => ("code" in outcome ? outcome.code : outcome.ran)),
+    Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+    Effect.provideService(McpSchema.McpServerClient, {
+      ...mcpClient,
+      clientCapabilities: reply === "no elicitation" ? {} : { elicitation: {} },
+      getClient: Effect.succeed({
+        elicit: (request: { readonly message: string }) =>
+          Effect.sync(() => {
+            asked.push(request.message);
+            return { action: reply === "accept" ? ("accept" as const) : ("decline" as const) };
+          }),
+      }),
+    } as never),
+    Effect.map((outcome) => ({ outcome, asked })),
+    Effect.provide(
+      probeServer(
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+        }),
+      ),
+    ),
+  );
+};
+
+const atCeilingThread = { ...supervised, runtimeModeCeiling: "auto" as const };
+
+it.effect.each([
+  ["approves", supervised, "accept", "ran", 1],
+  ["approves in plan mode", plan, "accept", "ran", 1],
+  ["declines", supervised, "decline", "capability_denied", 1],
+  ["cannot be asked", supervised, "no elicitation", "capability_denied", 0],
+  ["is not a thread", supervisedClient, "accept", "capability_denied", 0],
+  ["is under an administrator's ceiling", atCeilingThread, "accept", "capability_denied", 0],
+  ["has full access", fullAccess, "accept", "ran", 0],
+] as const)(
+  "below full access, an environment change asks when the person %s",
+  ([, scope, reply, expected, questions]) =>
+    callAsking(scope, reply).pipe(
+      Effect.map(({ outcome, asked }) => {
+        expect(outcome).toBe(expected);
+        expect(asked).toHaveLength(questions);
+        if (questions > 0) {
+          expect(asked[0]).toBe("Allow this agent to change a setting?\n\nasks_environment {}");
+        }
+      }),
+    ),
 );
 
 it("refuses a declaration or handlers layer that only wears another's fields", () => {

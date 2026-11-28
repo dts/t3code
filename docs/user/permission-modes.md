@@ -40,9 +40,49 @@ This request is for that tool only. An agent that runs `git push` or a command s
 `gh pr create` itself, in its own shell, goes through its provider's approval for commands as the
 table above describes, and the repository's hooks run with that command.
 
+When an agent below **Full access** uses T3 Code's own tools to add, change, clone, or delete a
+project, link or unlink an environment, or change environment settings or the theme, T3 Code asks
+you first. The request names the tool and what it would change. Running a scheduled task now
+still needs **Full access**, because the task would start in **Full access**. A machine whose
+administrator caps the permission modes, and work arriving from a linked environment, are not
+asked and stay refused.
+
 Approve or reject requests in the conversation to let the agent continue. Permission modes do
 not prevent the agent from asking questions about the task. Subagent approval requests appear in
 the parent conversation with the subagent's name, so you can respond without switching threads.
+
+## Approval hook
+
+An approval hook is a command that can answer approval requests for you, such as a script that
+approves safe commands and denies the rest. It runs on the machine that runs the agent, for every
+command, file, and permission request that would come to you, from any provider. With a provider
+that has no **Auto** mode, run the thread in **Supervised** and let the hook review each action.
+Set it in `settings.json` in that machine's `userdata` directory, such as
+`~/.t3/userdata/settings.json`. Clients can't change it.
+
+```json
+{
+  "approvalHook": { "command": "~/bin/approve-or-deny", "timeoutSeconds": 120 }
+}
+```
+
+The command gets the same JSON on stdin as a Claude Code `PermissionRequest` hook, so a hook you
+wrote for Claude Code works for every provider. A command shows as `Bash`, a file change as
+`Edit` or `Write`, a T3 Code project or environment change as `mcp__t3-code__` and the tool's name,
+and other tools by name. The command runs in the thread's folder. To answer, it
+prints Claude's hook output:
+
+```json
+{ "hookSpecificOutput": { "decision": { "behavior": "deny", "message": "No deletes" } } }
+```
+
+`"allow"` approves the request; `"deny"` declines it and passes the message to the agent when the
+provider accepts feedback. The request still appears in the conversation while the hook runs, and
+the first answer wins. If the hook prints `{}`, fails, or runs past `timeoutSeconds` (120 by
+default), the request waits for you.
+
+Claude also runs the hooks in your Claude Code settings. If the same script is set up there too, a
+Claude request goes to it twice.
 
 ## Provider differences
 

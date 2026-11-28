@@ -12986,5 +12986,9 @@
   "99451a5d2d40440f": "Retirée par {by}.",
   "3ee30a50b70fffab": "Retirée par {by} : {reason}",
   "92e129bf413a1220": "retirée",
-  "800966eb58181745": "Vérification des langues prises en charge par le modèle…"
+  "800966eb58181745": "Vérification des langues prises en charge par le modèle…",
+  "759b4178fc2afac1": "Désactivé. Définissez {setting} dans le fichier {file} de cette machine pour exécuter une commande qui peut approuver ou refuser chaque demande avant vous.",
+  "ea8d2cc9c63533dc": "S’exécute pour chaque demande d’approbation et peut l’approuver ou la refuser avant vous. Modifiez-le dans le fichier {file} de cette machine.",
+  "32b74a9fb9ffc85c": "Hook d’approbation",
+  "9cf898da5b7326e4": "approuver refuser autorisation demande hook commande script mother automatique approve deny"
 }

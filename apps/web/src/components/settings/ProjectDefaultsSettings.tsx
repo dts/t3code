@@ -437,6 +437,31 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               </Select>
             }
           />
+          {isProjectScope ? null : (
+            <SettingsRow
+              serverScoped
+              settingKeys={["approvalHook"]}
+              {...searchableSetting("approval-hook")}
+              description={
+                settings.approvalHook === undefined
+                  ? gt(
+                      "Off. Set {setting} in this machine's {file} to run a command that can approve or deny each request before you do.",
+                      { setting: "approvalHook", file: "settings.json" },
+                    )
+                  : gt(
+                      "Runs for each approval request and can approve or deny it before you do. Change it in this machine's {file}.",
+                      { file: "settings.json" },
+                    )
+              }
+              control={
+                settings.approvalHook === undefined ? null : (
+                  <code className="max-w-64 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+                    {settings.approvalHook.command}
+                  </code>
+                )
+              }
+            />
+          )}
           {workspaceRow}
         </>
       ) : (

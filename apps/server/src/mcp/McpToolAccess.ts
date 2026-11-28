@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import type * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
@@ -28,7 +29,9 @@ import {
   assertNotLinked,
   assertSameLink,
   callerLinkOrigin,
+  fencingLinkOrigin,
 } from "./linkOrigin.ts";
+import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
@@ -346,6 +349,19 @@ const fullAccessRequired =
   "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
 const changesEnvironment = "change projects or environment settings";
 
+const encodeArguments = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const environmentChangeDeclined =
+  "The person declined this change to projects or environment settings. Nothing was changed.";
+
+/**
+ * Below Full access, a thread may still make the change once its person approves it: one call, the
+ * question naming exactly what it does. Linked work and an administrator's ceiling stay refused.
+ */
+const askable = (caller: Caller) =>
+  caller.caller !== undefined &&
+  fencingLinkOrigin(caller) === undefined &&
+  (caller.scope.runtimeModeCeiling ?? "full-access") === "full-access";
+
 /** Recheck after waits before writing; caller modes may have changed. */
 export const writesEnvironment = <P, A, E, R>(
   handle: (
@@ -358,20 +374,72 @@ export const writesEnvironment = <P, A, E, R>(
      * everything already here as it was.
      */
     readonly linkedCallers?: "allowed";
+    /** The tool and what it does, which a caller below Full access is asked about. */
+    readonly ask?: { readonly tool: string; readonly action: string };
   },
 ) => {
-  const check = orchestratingCaller.pipe(
+  const allowed = orchestratingCaller.pipe(
     Effect.tap((caller) =>
       options?.linkedCallers === "allowed"
         ? Effect.void
         : assertNotLinked(caller, changesEnvironment),
     ),
+  );
+  const check = allowed.pipe(
     Effect.tap((caller) =>
       assertFullAccessNamingLink(caller, fullAccessRequired, changesEnvironment),
     ),
   );
+  const hasFullAccess = (caller: Caller): Effect.Effect<void, OrchestratorMcpFailure> =>
+    assertFullAccessNamingLink(caller, fullAccessRequired, changesEnvironment);
+  const ask = options?.ask;
+  const notApproved = (answer: McpClientInput.Approval, refusal: OrchestratorMcpFailure) =>
+    answer === "declined"
+      ? new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: environmentChangeDeclined,
+        })
+      : answer === "asked"
+        ? // Never read: the question is this call's answer.
+          new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Waiting for approval.",
+          })
+        : refusal;
+  type Approved = Effect.Effect<A, E | OrchestratorMcpFailure, R | CheckServices>;
+  const approveThenHandle = (
+    params: P,
+    caller: Caller,
+    refusal: OrchestratorMcpFailure,
+  ): Approved => {
+    if (ask === undefined || !askable(caller)) return Effect.fail(refusal);
+    const question = `Allow this agent to ${ask.action}?\n\n${ask.tool} ${encodeArguments(params)}`;
+    return McpClientInput.askApproval({
+      key: "environment-change",
+      state: question,
+      message: question,
+      tool: { name: ask.tool, input: params },
+    }).pipe(
+      Effect.flatMap((answer): Approved =>
+        answer === "accepted"
+          ? // The approval stands in for Full access for this call, so later rechecks skip it.
+            handle(params, allowed)
+          : Effect.fail(notApproved(answer, refusal)),
+      ),
+    );
+  };
   return declare(
-    (params: P) => check.pipe(Effect.flatMap(() => handle(params, check))),
+    (params: P): Approved =>
+      allowed.pipe(
+        Effect.flatMap((caller) =>
+          hasFullAccess(caller).pipe(
+            Effect.matchEffect({
+              onSuccess: (): Approved => handle(params, check),
+              onFailure: (refusal) => approveThenHandle(params, caller, refusal),
+            }),
+          ),
+        ),
+      ),
     // Linked work never reaches a link at all; that is checked as the call goes.
     () =>
       orchestratingCaller.pipe(

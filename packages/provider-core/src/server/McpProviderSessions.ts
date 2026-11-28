@@ -47,6 +47,8 @@ export interface T3ApprovalRequest {
   readonly pushHooks?: ProviderApprovalPushHooks | undefined;
   /** What an answer is given for; an answer to another state does not count for this request. */
   readonly state?: string | undefined;
+  /** The T3 tool call that waits on the answer, for an approval hook to judge. */
+  readonly tool?: { readonly name: string; readonly input: unknown } | undefined;
 }
 
 /** A request T3 is waiting on, and what the person answered once an adapter has shown it. */

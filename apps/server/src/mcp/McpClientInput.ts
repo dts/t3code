@@ -101,6 +101,7 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
   readonly state: string;
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks;
+  readonly tool?: { readonly name: string; readonly input: unknown };
 }): Effect.fn.Return<Approval> {
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const elicitation = context?.clientCapabilities.elicitation;
@@ -125,6 +126,7 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
           message: input.message,
           pushHooks: input.pushHooks,
           state: input.state,
+          tool: input.tool,
         });
 
   // A session: the server asks over it and waits here for the answer.

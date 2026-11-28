@@ -111,7 +111,8 @@ model.
   asks at most three times; the request's state carries the count, so it holds across a
   sessionless client's calls. A client that cannot be asked gets the push with hooks off.
   The Claude and Codex adapters never answer a request T3 Code's own tool made, whatever the
-  turn's runtime mode and whatever was allowed for the session: it always reaches the person.
+  turn's runtime mode and whatever was allowed for the session: it always reaches the person,
+  or the machine owner's approval hook when the request names a tool call (see below).
   In those threads the approval is the person's answer in the app, not the client's reply. The
   request is kept with the thread's MCP session under an id of its own and the state it was
   asked for; the adapter, which receives the person's pending-request response, leaves the
@@ -126,6 +127,15 @@ model.
   there is and is taken as the person's answer.
   What those files go on to run, such as a package script or a file they source, is not part of
   the digest, so an approval is for the named files and not for everything the push executes.
+- **Project and environment changes below Full access run only as a person approved them.**
+  `McpToolAccess.writesEnvironment` asks a calling thread below Full access the same way, one
+  request per call naming the tool and its arguments, and runs the handler with the Full access
+  recheck lifted for that call. Linked work, a caller under an administrator's ceiling, and
+  `run_scheduled_task_now` (which would start a full-access run) stay refused. The request records
+  its tool call, so the approval hook ([`ApprovalHookReactor`](../../apps/server/src/orchestration-v2/ApprovalHookReactor.ts))
+  is asked about it as `mcp__t3-code__<tool>`; its answer goes through the same pending-request
+  response as the person's, so it counts as theirs. Requests that record no tool, such as push
+  hooks, and other MCP servers' questions never go to the hook.
 - **Peer-link client pairing.** Only a full-access peer link may mint a one-time client pairing on
   the linked environment (since full-access agents can already run `t3 auth pairing create`). The
   linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather

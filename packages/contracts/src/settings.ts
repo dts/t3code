@@ -1407,6 +1407,18 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+/**
+ * A command the host runs for each provider approval, with a Claude Code `PermissionRequest`
+ * payload on stdin. Only settings.json sets it: clients must not choose commands the host runs.
+ */
+export const ApprovalHookSettings = Schema.Struct({
+  command: TrimmedNonEmptyString,
+  timeoutSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(120)),
+  ),
+});
+export type ApprovalHookSettings = typeof ApprovalHookSettings.Type;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1658,6 +1670,8 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
+
+  approvalHook: ForwardCompatibleOptional(ApprovalHookSettings),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 

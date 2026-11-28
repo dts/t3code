@@ -315,6 +315,20 @@ export function codexProviderTurnTokenUsage(
 const CODEX_ASSISTANT_DELTA_FLUSH_INTERVAL_MS = 50;
 // Plan flushes store three copies; use the client's assistant-text cadence.
 const CODEX_PLAN_DELTA_FLUSH_INTERVAL_MS = 400;
+const CODEX_BAD_REQUEST_RETIRE_GRACE = "5 seconds";
+const decodeUnclassifiedBadRequest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      status: Schema.Literal(400),
+      error: Schema.Struct({
+        message: Schema.Literal("Bad Request"),
+        type: Schema.Null,
+        code: Schema.Null,
+        param: Schema.Null,
+      }),
+    }),
+  ),
+);
 const CodexBackgroundTerminalTerminateResponse = Schema.Struct({
   terminated: Schema.Boolean,
 });
@@ -2282,6 +2296,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         // Queue.fail lets readers take items already buffered before they see the failure.
         // Buffered events drain before the session manager drops this runtime; refuse work meanwhile.
         let retired = false;
+        let badRequestRecoveryPending = false;
+        let badRequestRetireScheduled = false;
         const retireAppServer = (cause: unknown) =>
           Effect.suspend(() => {
             retired = true;
@@ -2999,6 +3015,48 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             return false;
           });
 
+        const idleForBadRequestRecovery = Effect.fnUntraced(function* () {
+          if (
+            (yield* Ref.get(activeTurns)).size > 0 ||
+            (yield* Ref.get(pendingRootTurns)).size > 0 ||
+            (yield* Ref.get(settledTurns)).size > 0 ||
+            (yield* Ref.get(pendingMcpAppCaptures)).size > 0 ||
+            goalHolds.size > 0 ||
+            capacityContinuations.size > 0
+          )
+            return false;
+          for (const state of imageTurns.values()) {
+            if (state.running.size > 0 || state.saved.size > 0) return false;
+          }
+          for (const subagent of (yield* Ref.get(subagentThreads)).values()) {
+            if (subagent.task.status === "running") return false;
+          }
+          return true;
+        });
+        // Background item updates call this too; avoid spans before recovery is needed.
+        const recoverBadRequestIfIdle = Effect.fnUntraced(function* () {
+          if (!badRequestRecoveryPending || badRequestRetireScheduled || retired) return;
+          if (!(yield* idleForBadRequestRecovery())) return;
+          badRequestRetireScheduled = true;
+          yield* Effect.gen(function* () {
+            // Codex writes its log in batches; give it time to record the failed request.
+            yield* Effect.sleep(CODEX_BAD_REQUEST_RETIRE_GRACE);
+            badRequestRetireScheduled = false;
+            // Work that started during the grace keeps this process until it is idle again.
+            if (retired || !(yield* idleForBadRequestRecovery())) return;
+            yield* Effect.logWarning("orchestration-v2.codex-bad-request-runtime-retired", {
+              providerSessionId: input.providerSessionId,
+            });
+            // Recreate the process on the next attempt, retaining native history and never replaying work.
+            yield* retireAppServer(
+              "Codex returned an unclassified HTTP 400; its idle runtime was retired.",
+            );
+          }).pipe(
+            Effect.withSpan("CodexAdapterV2.retireAfterBadRequest"),
+            Effect.forkIn(scope, { startImmediately: true }),
+          );
+        });
+
         const releaseSettledTurnIfIdle =
           /* Provider events include streaming deltas; avoid a span for each update. */
           Effect.fnUntraced(function* (nativeTurnId: string) {
@@ -3040,6 +3098,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               updated.delete(nativeTurnId);
               return updated;
             });
+            yield* recoverBadRequestIfIdle();
           });
 
         /**
@@ -7828,6 +7887,25 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               return;
             }
             const nativeStatus = mapCodexTurnStatus(payload.turn.status);
+            if (
+              nativeStatus === "failed" &&
+              Option.isSome(
+                decodeUnclassifiedBadRequest(
+                  payload.turn.error?.message ?? context.latestProviderFailure?.nativeMessage,
+                ),
+              )
+            ) {
+              badRequestRecoveryPending = true;
+              yield* Effect.logWarning("orchestration-v2.codex-unclassified-bad-request", {
+                providerSessionId: input.providerSessionId,
+                threadId: context.projectionThreadId,
+                nativeThreadId: payload.threadId,
+                nativeTurnId: payload.turn.id,
+                nativeCode: context.latestProviderFailure?.nativeCode ?? null,
+                errorInfo: context.latestProviderFailure?.errorInfo ?? null,
+                details: context.latestProviderFailure?.failure.message ?? null,
+              }).pipe(Effect.withSpan("CodexAdapterV2.unclassifiedBadRequest"));
+            }
             const status =
               nativeStatus === "completed" &&
               (yield* Ref.get(interruptingNativeTurns)).has(payload.turn.id)
@@ -7848,6 +7926,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   }),
             };
             if (!(yield* retryCapacityFailure(terminal))) yield* finalizeCodexTurn(terminal);
+            yield* recoverBadRequestIfIdle();
           }),
         );
 

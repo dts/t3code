@@ -339,6 +339,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "approval-hook",
+    title: msg("Approval hook"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("approve deny permission request hook command script mother automatic")],
+    environmentOnly: true,
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",

@@ -12995,5 +12995,9 @@
   "99451a5d2d40440f": "Withdrawn by {by}.",
   "3ee30a50b70fffab": "Withdrawn by {by}: {reason}",
   "92e129bf413a1220": "withdrawn",
-  "800966eb58181745": "Checking which languages the model supports…"
+  "800966eb58181745": "Checking which languages the model supports…",
+  "759b4178fc2afac1": "Off. Set {setting} in this machine's {file} to run a command that can approve or deny each request before you do.",
+  "ea8d2cc9c63533dc": "Runs for each approval request and can approve or deny it before you do. Change it in this machine's {file}.",
+  "32b74a9fb9ffc85c": "Approval hook",
+  "9cf898da5b7326e4": "approve deny permission request hook command script mother automatic"
 }
